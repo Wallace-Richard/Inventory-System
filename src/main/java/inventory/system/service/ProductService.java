@@ -4,116 +4,112 @@ import inventory.system.model.Category;
 import inventory.system.model.Product;
 import inventory.system.repository.CategoryRepository;
 import inventory.system.repository.ProductRepository;
-import inventory.system.util.Console;
-import inventory.system.util.IdGenerator;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.NoSuchElementException;
 
 public class ProductService
 {
-    public static void registerProduct()
+    public static void registerProduct(String name, BigDecimal price, int quantity, String categoryName)
     {
-        String productName = Console.read("Name", str -> str, str -> ProductRepository.findFileName(str).isEmpty(), "Product already exist!");
-        BigDecimal price = Console.read("Price", BigDecimal::new, prc -> prc.compareTo(BigDecimal.ZERO) > 0, "Price must be greater than 0");
-        Integer quantity = Console.read("Quantity", Integer::parseInt, quant -> quant >= 0, "Quantity must be greater than 0");
-        String categoryName = Console.read("Category", String::toString, str -> CategoryRepository.findFileName(str).isPresent(), "Category does not exist");
-
-        Category category = CategoryRepository.loadCategory(categoryName);
-        Product product = new Product(IdGenerator.generateId("product"), productName, price, category, quantity);
-
-        ProductRepository.saveProduct(product);
-        System.out.println("Product registered successfully!");
-    }
-
-    public static void searchProduct()
-    {
-        String label = Console.read("Search by name or category?", str -> str, str -> str.equalsIgnoreCase("Name") || str.equalsIgnoreCase("Category"), "Invalid label search");
-
-        if (label.equalsIgnoreCase("Name")) {
-            String productName = Console.read("Product name", str -> str, str -> ProductRepository.findFileName(str).isPresent(), "Product does not exist!");
-            System.out.println(ProductRepository.loadProduct(productName));
-            System.out.println("Product search completed successfully!");
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Product name cannot be empty");
         }
-        else {
-            String categoryName = Console.read("Category", String::toString, str -> CategoryRepository.findFileName(str).isPresent(), "Category does not exist");
-
-            List<Product> productsByCategory = ProductRepository.findProductByCategory(categoryName);
-
-            productsByCategory.forEach(System.out::println);
-            System.out.println("Products search by category completed successfully!");
+        if (ProductRepository.findByName(name).isPresent()) {
+            throw new IllegalArgumentException("Product already exists!");
         }
-    }
-
-    public static void updateProduct()
-    {
-        String label = Console.read("Update name or price?", str -> str, str -> str.equalsIgnoreCase("Name") || str.equalsIgnoreCase("Price"), "Invalid label update");
-        String productName = Console.read("Product name", str -> str, str -> ProductRepository.findFileName(str).isPresent(), "Product does not exist!");
-        Product product = ProductRepository.loadProduct(productName);
-
-        if (label.equalsIgnoreCase("Name")) {
-            String newProductName = Console.read("New name", str -> str, str -> ProductRepository.findFileName(str).isEmpty(), "Product already exist!");
-
-            product.setName(newProductName);
-
-            ProductRepository.updateProduct(product, productName);
-            System.out.println("Product name updated successfully!");
+        if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Price must be greater than 0");
         }
-        else {
-            BigDecimal price = Console.read("New price", BigDecimal::new, prc -> prc.compareTo(BigDecimal.ZERO) > 0, "Price must be greater than 0");
-
-            product.setPrice(price);
-
-            ProductRepository.updateProduct(product, productName);
-            System.out.println("Product price updated successfully!");
+        if (quantity < 0) {
+            throw new IllegalArgumentException("Quantity cannot be negative");
         }
+
+        Category category = CategoryRepository.findByName(categoryName)
+                .orElseThrow(() -> new NoSuchElementException("Category does not exist"));
+
+        Product product = new Product(name, price, category, quantity);
+        ProductRepository.save(product);
     }
 
-    public static void deleteProduct()
+    public static Product searchByName(String productName)
     {
-        String productName = Console.read("Product name", str -> str, str -> ProductRepository.findFileName(str).isPresent(), "Product does not exist!");
-
-        ProductRepository.deleteProduct(productName);
-        System.out.println("Product deleted successfully!");
+        return ProductRepository.findByName(productName)
+                .orElseThrow(() -> new NoSuchElementException("Product does not exist!"));
     }
 
-    public static void addStock()
+    public static List<Product> searchByCategory(String categoryName)
     {
-        String productName = Console.read("Product name", str -> str, str -> ProductRepository.findFileName(str).isPresent(), "Product does not exist!");
-        Product product = ProductRepository.loadProduct(productName);
+        Category category = CategoryRepository.findByName(categoryName)
+                .orElseThrow(() -> new NoSuchElementException("Category does not exist"));
 
-        Integer quantity = Console.read("Quantity to add", Integer::parseInt, quant -> quant > 0, "The quantity to add must be greater than 0");
-
-        product.setQuantity(product.getQuantity() + quantity);
-
-        ProductRepository.updateProduct(product, productName);
-        System.out.println("Stock added successfully!");
-
+        return ProductRepository.findAllByCategory(category);
     }
 
-    public static void removeStock()
+    public static void updateProductName(String currentName, String newName)
     {
-        String productName = Console.read("Product name", str -> str, str -> ProductRepository.findFileName(str).isPresent(), "Product does not exist!");
-        Product product = ProductRepository.loadProduct(productName);
-        while (true) {
-            Integer quantityToRemove = Console.read("Quantity to remove", Integer::parseInt, quant -> quant > 0, "The quantity to remove must be greater than 0");
-            int quantityAfterRemove = product.getQuantity() - quantityToRemove;
+        Product product = searchByName(currentName);
 
-            if (quantityAfterRemove >= 0){
-                product.setQuantity(quantityAfterRemove);
-                ProductRepository.updateProduct(product, productName);
-                System.out.println("Stock removed successfully!");
-                return;
-            } else System.out.println("The quantity of the product cannot be less than 0");
-
+        if (newName == null || newName.isBlank()) {
+            throw new IllegalArgumentException("New product name cannot be empty");
         }
+        if (ProductRepository.findByName(newName).isPresent()) {
+            throw new IllegalArgumentException("Product already exists!");
+        }
+
+        product.setName(newName);
+        ProductRepository.update(product);
     }
 
-    public static void showAllProducts()
+    public static void updateProductPrice(String productName, BigDecimal newPrice)
     {
-        List<Product> allProducts = ProductRepository.listAllProducts();
+        Product product = searchByName(productName);
 
-        allProducts.forEach(System.out::println);
-        System.out.println("Product list displayed successfully!");
+        if (newPrice == null || newPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Price must be greater than 0");
+        }
+
+        product.setPrice(newPrice);
+        ProductRepository.update(product);
+    }
+
+    public static void deleteProduct(String productName)
+    {
+        Product product = searchByName(productName);
+        ProductRepository.delete(product);
+    }
+
+    public static void addStock(String productName, int quantityToAdd)
+    {
+        if (quantityToAdd <= 0) {
+            throw new IllegalArgumentException("The quantity to add must be greater than 0");
+        }
+
+        Product product = searchByName(productName);
+        product.setQuantity(product.getQuantity() + quantityToAdd);
+        ProductRepository.update(product);
+    }
+
+    public static void removeStock(String productName, int quantityToRemove)
+    {
+        if (quantityToRemove <= 0) {
+            throw new IllegalArgumentException("The quantity to remove must be greater than 0");
+        }
+
+        Product product = searchByName(productName);
+        int quantityAfterRemove = product.getQuantity() - quantityToRemove;
+
+        if (quantityAfterRemove < 0) {
+            throw new IllegalStateException("The quantity of the product cannot be less than 0");
+        }
+
+        product.setQuantity(quantityAfterRemove);
+        ProductRepository.update(product);
+    }
+
+    public static List<Product> getAllProducts()
+    {
+        return ProductRepository.findAll();
     }
 }

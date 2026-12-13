@@ -7,14 +7,14 @@ import java.util.Objects;
 
 public class Product
 {
-    private final String id;
+    private       Integer id;
     private       String name;
     private       BigDecimal price;
     private final Category category;
     private       Integer quantity;
 
 
-    public Product(String id, String name, BigDecimal price, Category category, Integer quantity)
+    public Product(Integer id, String name, BigDecimal price, Category category, Integer quantity)
     {
         this.id = id;
         this.name = name;
@@ -23,7 +23,15 @@ public class Product
         this.quantity = quantity;
     }
 
-    public String getId()
+    public Product(String name, BigDecimal price, Category category, Integer quantity)
+    {
+        this.name = name;
+        this.price = price;
+        this.category = category;
+        this.quantity = quantity;
+    }
+
+    public Integer getId()
     {
         return id;
     }
@@ -83,6 +91,6 @@ public class Product
         Locale ptBr = Locale.of("pt", "BR");
         String formattedPrice = NumberFormat.getCurrencyInstance(ptBr).format(price);
 
-        return "%s - %s - %d unit(s) - %s".formatted(name, formattedPrice, quantity, category.name());
+        return "%s - %s - %d unit(s) - %s".formatted(name, formattedPrice, quantity, category.getName());
     }
 }

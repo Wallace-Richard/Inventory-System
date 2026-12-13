@@ -1,87 +1,88 @@
 package inventory.system.repository;
 
 import inventory.system.model.Category;
+import inventory.system.util.connection.ConnectionFactory;
 
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
-import java.util.stream.Stream;
 
 public class CategoryRepository
 {
-    public static void saveCategory(Category category)
+    public static void save(Category category)
     {
-        Properties props = new Properties();
+        String sqlQuery = "INSERT INTO Categories (name) VALUES (?) ";
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery)) {
 
-        try (FileOutputStream out = new FileOutputStream("data/category/" + category.id() + " - " + category.name() + ".properties")) {
-            props.setProperty("id", category.id());
-            props.setProperty("name", category.name());
-
-            props.store(out, "CREATED IN:");
+            statement.setString(1, category.getName());
+            statement.executeUpdate();
         }
-        catch (Exception e) {
+        catch (SQLException e) {
             throw new RuntimeException(e);
         }
     }
 
-    public static Category loadCategory(String categoryName)
+    public static Optional<Category> findByName(String categoryName)
     {
-        Properties props = new Properties();
+        String sqlQuery = "SELECT * FROM Categories WHERE name = ? COLLATE NOCASE";
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery)) {
 
-        Optional<String> fileName = findFileName(categoryName.replaceAll("^\\d+\\s*-\\s*", "").replaceFirst("\\.properties$", ""));
+            statement.setString(1, categoryName.trim());
 
-        try (FileInputStream in = new FileInputStream("data/category/" + fileName.get())) {
-            props.load(in);
-
-            String id = props.getProperty("id");
-            String name = props.getProperty("name");
-
-            return new Category(id, name);
-        }
-        catch (Exception e) {
-            throw new RuntimeException(e);
-        }
-    }
-
-    public static Optional<String> findFileName(String categoryName)
-    {
-        try (Stream<Path> fileNameStream = Files.list(Paths.get("data/category"))) {
-            return fileNameStream
-                    .map(file -> file.getFileName().toString())
-                    .filter(file -> {
-                        String onlyNameCategory = file.replaceAll("^\\d+\\s*-\\s*", "").replaceFirst("\\.properties$", "");
-                        return onlyNameCategory.trim().equalsIgnoreCase(categoryName.trim());
-                    })
-                    .findFirst();
-        }
-        catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-    }
-    public static List<Category> listAllCategories()
-    {
-        List<Category> allCategories= new ArrayList<>();
-
-        try (Stream<Path> fileNameStream = Files.list(Paths.get("data/category"))) {
-            List<String> allFileCategory = fileNameStream.map(file -> file.getFileName().toString()).toList();
-
-            for (String fileName : allFileCategory) {
-                Category category = loadCategory(fileName);
-                allCategories.add(category);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(new Category(rs.getInt("id"), rs.getString("name")));
+                }
             }
+        }
+        catch (SQLException e) {
+            throw new RuntimeException("Error to find the category by name", e);
+        }
+        return Optional.empty();
+    }
 
+    public static Optional<Category> findById(Integer id)
+    {
+        String sqlQuery = "SELECT * FROM Categories WHERE id = ?";
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery)) {
+
+            statement.setInt(1, id);
+
+            try (ResultSet rs = statement.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(new Category(rs.getInt("id"), rs.getString("name")));
+                }
+            }
+        }
+        catch (SQLException e) {
+            throw new RuntimeException("Error to find the category by id", e);
+        }
+        return Optional.empty();
+    }
+
+    public static List<Category> findAll()
+    {
+        List<Category> allCategories = new ArrayList<>();
+        String sqlQuery = "SELECT * FROM Categories";
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery)) {
+
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    allCategories.add(new Category(rs.getInt("id"), rs.getString("name")));
+                }
+            }
             return allCategories;
         }
-        catch (IOException e) {
-            throw new RuntimeException(e);
+        catch (SQLException e) {
+            throw new RuntimeException("Error to list all categories", e);
         }
     }
-
 }

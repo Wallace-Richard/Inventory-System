@@ -2,158 +2,169 @@ package inventory.system.repository;
 
 import inventory.system.model.Category;
 import inventory.system.model.Product;
+import inventory.system.util.connection.ConnectionFactory;
 
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
-import java.util.stream.Stream;
 
 public class ProductRepository
 {
-    public static void saveProduct(Product product)
+    public static void save(Product product)
     {
-        Properties props = new Properties();
+        String sqlQuery = "INSERT INTO Products (name, price, category_id, quantity) VALUES (?, ?, ?, ?)";
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery)) {
 
-        try (FileOutputStream out = new FileOutputStream("data/products/" + product.getId() + " - " + product.getName() + ".properties")) {
-            props.setProperty("id", product.getId());
-            props.setProperty("name", product.getName());
-            props.setProperty("price", String.valueOf(product.getPrice()));
-            props.setProperty("quantity", String.valueOf(product.getQuantity()));
-            props.setProperty("category", product.getCategory().name());
-
-            props.store(out, "CREATED IN:");
+            statement.setString(1, product.getName());
+            statement.setBigDecimal(2, product.getPrice());
+            statement.setInt(3, product.getCategory().getId());
+            statement.setInt(4, product.getQuantity());
+            statement.executeUpdate();
         }
-        catch (Exception e) {
-            throw new RuntimeException(e);
+        catch (SQLException e) {
+            throw new RuntimeException("Error to save the product", e);
         }
     }
 
-    public static Product loadProduct(String productName)
+    public static void update(Product product)
     {
-        Properties props = new Properties();
+        String sqlQuery = "UPDATE Products SET name = ?, price = ?, quantity = ? WHERE id = ?";
 
-        Optional<String> fileName = findFileName(productName.replaceAll("^\\d+\\s*-\\s*", "").replaceFirst("\\.properties$", ""));
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery)) {
 
-        try (FileInputStream in = new FileInputStream("data/products/" + fileName.get())) {
-            props.load(in);
-
-            String id = props.getProperty("id");
-            String name = props.getProperty("name");
-            BigDecimal price = new BigDecimal(props.getProperty("price"));
-            Integer quantity = Integer.parseInt(props.getProperty("quantity"));
-            String categoryName = props.getProperty("category");
-
-            Category category = CategoryRepository.loadCategory(categoryName);
-
-            return new Product(id, name, price, category, quantity);
+            statement.setString(1, product.getName());
+            statement.setBigDecimal(2, product.getPrice());
+            statement.setInt(3, product.getQuantity());
+            statement.setInt(4, product.getId());
+            statement.executeUpdate();
         }
-        catch (Exception e) {
-            throw new RuntimeException(e);
+        catch (SQLException e) {
+            throw new RuntimeException("Error to update the product", e);
         }
     }
 
-    public static Optional<String> findFileName(String productName)
+    public static void delete(Product product)
     {
-        try (Stream<Path> fileNameStream = Files.list(Paths.get("data/products"))) {
-            return fileNameStream.map(file -> file.getFileName().toString()).filter(file -> {
-                String onlyNameProduct = file.replaceAll("^\\d+\\s*-\\s*", "").replaceFirst("\\.properties$", "");
-                return onlyNameProduct.trim().equalsIgnoreCase(productName.trim());
-            }).findFirst();
+        String sqlQuery = "DELETE FROM Products WHERE id = ?";
+
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery)) {
+
+            statement.setInt(1, product.getId());
+            statement.executeUpdate();
         }
-        catch (IOException e) {
-            throw new RuntimeException(e);
+        catch (SQLException e) {
+            throw new RuntimeException("Error to delete the product", e);
         }
     }
 
-    public static List<Product> findProductByCategory(String categoryName)
+    public static Optional<Product> findByName(String productName)
     {
-        List<Product> productsByCategory = new ArrayList<>();
+        String sqlQuery = """
+        SELECT p.id AS product_id,
+               p.name AS product_name,
+               p.price AS product_price,
+               p.quantity AS product_quantity,
+               c.id AS category_id,
+               c.name AS category_name
+        FROM Products p
+        INNER JOIN Categories c ON p.category_id = c.id
+        WHERE p.name = ? COLLATE NOCASE""";
 
-        try (Stream<Path> fileNameStream = Files.list(Paths.get("data/products"))) {
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery)) {
 
-            List<String> allFile = fileNameStream.map(file -> file.getFileName().toString()).toList();
+            statement.setString(1, productName.trim());
 
-            for (String file : allFile) {
-                Properties props = new Properties();
-
-                try (FileInputStream in = new FileInputStream("data/products/" + file)) {
-                    props.load(in);
-                    if (props.getProperty("category").equalsIgnoreCase(categoryName)) {
-                        productsByCategory.add(loadProduct(props.getProperty("name")));
-                    }
-                }
-                catch (Exception e) {
-                    throw new RuntimeException(e);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapResultSetToProduct(rs));
                 }
             }
-            return productsByCategory;
         }
-        catch (IOException e) {
-            throw new RuntimeException(e);
+        catch (SQLException e) {
+            throw new RuntimeException("Error to find the product by name", e);
         }
+        return Optional.empty();
     }
 
-    public static void updateProduct(Product product, String oldProductName)
+    public static List<Product> findAllByCategory(Category category)
     {
-        Properties props = new Properties();
-        Path oldPath = Paths.get("data/products/" + findFileName(oldProductName).get());
-        Path newPath = Paths.get("data/products/" + product.getId() + " - " + product.getName() + ".properties");
+        List<Product> allProductsByCategories = new ArrayList<>();
 
-        try {
-            Files.move(oldPath, newPath, StandardCopyOption.REPLACE_EXISTING);
+        String sqlQuery = "SELECT * FROM Products WHERE category_id = ?";
 
-            try (FileOutputStream out = new FileOutputStream(String.valueOf(newPath))) {
-                props.setProperty("id", product.getId());
-                props.setProperty("name", product.getName());
-                props.setProperty("price", String.valueOf(product.getPrice()));
-                props.setProperty("quantity", String.valueOf(product.getQuantity()));
-                props.setProperty("category", product.getCategory().name());
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery)) {
 
-                props.store(out, "UPDATED IN:");
+            statement.setInt(1, category.getId());
+
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    Product product = new Product(
+                            rs.getInt("id"),
+                            rs.getString("name"),
+                            rs.getBigDecimal("price"),
+                            category,
+                            rs.getInt("quantity")
+                    );
+                    allProductsByCategories.add(product);
+                }
             }
+            return allProductsByCategories;
         }
-        catch (Exception e) {
-            throw new RuntimeException("ERROR: updating product file: " + oldProductName, e);
-        }
-    }
-
-    public static void deleteProduct(String productName)
-    {
-        String productFileName = findFileName(productName).get();
-
-        try{
-            Files.delete(Path.of("data/products/" + productFileName));
-        }catch (Exception e) {
-            throw new RuntimeException("ERROR: delete product file: " + productFileName, e);
+        catch (SQLException e) {
+            throw new RuntimeException("Error to list all products by category", e);
         }
     }
 
-    public static List<Product> listAllProducts()
+    public static List<Product> findAll()
     {
         List<Product> allProducts = new ArrayList<>();
+        String sqlQuery = """
+            SELECT p.id AS product_id,
+                   p.name AS product_name,
+                   p.price AS product_price,
+                   p.quantity AS product_quantity,
+                   c.id AS category_id,
+                   c.name AS category_name
+            FROM Products p
+            INNER JOIN Categories c ON p.category_id = c.id
+        """;
 
-        try (Stream<Path> fileNameStream = Files.list(Paths.get("data/products"))) {
+        try (Connection connection = ConnectionFactory.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sqlQuery);
+             ResultSet rs = statement.executeQuery()) {
 
-            List<String> allFileProduct = fileNameStream.map(file -> file.getFileName().toString()).toList();
-
-            for (String fileName : allFileProduct) {
-                Product product = loadProduct(fileName);
-                allProducts.add(product);
+            while (rs.next()) {
+                allProducts.add(mapResultSetToProduct(rs));
             }
-
             return allProducts;
         }
-        catch (IOException e) {
-            throw new RuntimeException(e);
+        catch (SQLException e) {
+            throw new RuntimeException("Error to list all products", e);
         }
+    }
+
+    private static Product mapResultSetToProduct(ResultSet rs) throws SQLException
+    {
+        Category category = new Category(
+                rs.getInt("category_id"),
+                rs.getString("category_name")
+        );
+
+        return new Product(
+                rs.getInt("product_id"),
+                rs.getString("product_name"),
+                rs.getBigDecimal("product_price"),
+                category,
+                rs.getInt("product_quantity")
+        );
     }
 }
